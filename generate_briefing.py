@@ -12,7 +12,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-TICKERS = {"SOXL": "SOXL", "SOXX": "SOXX", "QQQ": "QQQ", "NVDA": "NVDA", "AMD": "AMD", "AVGO": "AVGO", "MU": "MU", "TSM": "TSM", "ASML": "ASML", "LRCX": "LRCX", "SOX": "^SOX"}
+TICKERS = {"SOXL": "SOXL", "SOXX": "SOXX", "QQQ": "QQQ", "NASDAQ": "^IXIC", "NVDA": "NVDA", "AMD": "AMD", "AVGO": "AVGO", "MU": "MU", "TSM": "TSM", "ASML": "ASML", "LRCX": "LRCX", "SOX": "^SOX"}
 VIX_URL = 'https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv'
 
 
@@ -64,7 +64,7 @@ def cboe_vix(getter=get_text):
 
 
 def quote_line(ticker, p):
-    price = f"{p['close']:.2f} pt" if ticker == 'SOX' else f"${p['close']:.2f}"
+    price = f"{p['close']:.2f} pt" if ticker in ('SOX', 'NASDAQ') else f"${p['close']:.2f}"
     change = p.get('changePct')
     label = f'{change:+.2f}%' if isinstance(change, (int, float)) else '등락률 미확인'
     return f"{ticker}: {price} ({label}) · 미국 거래일 {p['date']}" + (' · ⚠ 검증 필요' if p.get('warning') else '')
@@ -76,9 +76,9 @@ def build(now, prices, vix=None, errors=None):
     date = kst.date().isoformat()
     lines = [f'[{date} 오전 시장 데이터 브리핑 · 무료 자동 생성]',
              '※ 미국 정규장 종가 기반 자료입니다. 실시간 시세·프리마켓·매매 신호가 아닙니다.',
-             '※ ChatGPT 오전 9시 예약 브리핑과 별개이며, 뉴스 해석이나 경제일정은 자동 생성하지 않습니다.', '',
+             '※ ChatGPT 오전 10시 30분 예약 브리핑의 시세 원천이며, 뉴스 해석이나 경제일정은 자동 생성하지 않습니다.', '',
              '■ 미국 시장 및 반도체 ETF·SOX 지수 (최근 확인된 거래일 종가)']
-    for ticker in ['SOXL', 'SOX', 'SOXX', 'QQQ']:
+    for ticker in ['SOXL', 'SOX', 'SOXX', 'NASDAQ', 'QQQ']:
         p = prices.get(ticker)
         if p:
             lines.append(quote_line(ticker, p))
@@ -112,12 +112,51 @@ def build(now, prices, vix=None, errors=None):
             'errors': errors}
 
 
+def expected_sessions(now):
+    import exchange_calendars as xc
+    cal = xc.get_calendar('XNYS')
+    day = now.astimezone(ZoneInfo('America/New_York')).date().isoformat()
+    sessions = cal.sessions_in_range((now - timedelta(days=20)).date().isoformat(), day)
+    completed = [s for s in sessions if cal.session_close(s).to_pydatetime() <= now - timedelta(minutes=30)]
+    return tuple(s.date().isoformat() for s in completed[-2:])
+
+
+def verified_quote(symbol, expected):
+    import time
+    import math
+    from urllib.parse import quote
+    def endpoint(host):
+        def getter(url):
+            return get_text(url.replace('query1.finance.yahoo.com', host))
+        return getter
+    failures = []
+    for attempt in range(3):
+        for host in ('query1.finance.yahoo.com', 'query2.finance.yahoo.com'):
+            try:
+                p = yahoo_prices(symbol, endpoint(host))
+                if (p['previousDate'], p['date']) != expected:
+                    raise ValueError('stale or incomplete session')
+                if not all(math.isfinite(p[k]) for k in ('close', 'previousClose')):
+                    raise ValueError('invalid price')
+                if p['changePct'] is None:
+                    raise ValueError('abnormal change requires independent verification')
+                p['sourceUrl'] = f'https://{host}/v8/finance/chart/{quote(symbol)}?range=10d&interval=1d'
+                p['sessionValidated'] = True
+                return p
+            except Exception as exc:
+                failures.append(type(exc).__name__)
+        if attempt < 2:
+            time.sleep(5 * (attempt + 1))
+    raise ValueError('session validation failed: ' + ','.join(failures))
+
+
 def main():
     now = datetime.now(timezone.utc)
     prices, errors = {}, []
+    expected = expected_sessions(now)
     for name, symbol in TICKERS.items():
         try:
-            prices[name] = yahoo_prices(symbol)
+            prices[name] = verified_quote(symbol, expected)
             print(f'{name}: {prices[name]["date"]} {prices[name]["close"]}')
         except Exception as exc:
             errors.append(f'{name} 종가 수집 실패 ({type(exc).__name__})')
@@ -127,10 +166,11 @@ def main():
     except Exception as exc:
         vix = None
         errors.append(f'VIX 수집 실패 ({type(exc).__name__})')
-    if not prices and not vix:
-        print('모든 원천 데이터 수집 실패: 기존 게시 파일 유지', file=sys.stderr)
+    if not all(k in prices for k in ('SOXL', 'SOX', 'SOXX', 'NASDAQ')):
+        print('필수 4종목 검증 실패: 기존 게시 파일 유지', file=sys.stderr)
         return 1
     out = build(now, prices, vix, errors)
+    out.update({"marketDate": expected[-1], "previousMarketDate": expected[0], "coreSessionValidated": True, "verificationScope": "exchange calendar and Yahoo daily bars; independent provider cross-check not performed"})
     dest = Path(os.environ.get('OUTPUT_DIR', 'public'))
     dest.mkdir(parents=True, exist_ok=True)
     (dest / 'briefing-latest.json').write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding='utf-8')
