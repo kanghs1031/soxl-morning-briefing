@@ -1,6 +1,9 @@
 name: SOXL 무료 아침 브리핑
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['generate_briefing.py', 'tests/**', '.github/workflows/morning-briefing.yml']
   schedule:
     # UTC 00:00 = KST 09:00, GitHub 스케줄은 지연될 수 있습니다.
     - cron: '0 0 * * *'
@@ -23,7 +26,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install exchange calendar
-        run: python -m pip install exchange-calendars==4.11.3
+        run: python -m pip install exchange-calendars==4.11.3 'pandas>=2.2,<3' 'numpy>=1.26.4,<2.5'
       - name: Test
         run: python -m unittest discover -s tests -v
       - name: Generate feed
