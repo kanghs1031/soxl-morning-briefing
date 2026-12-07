@@ -114,7 +114,7 @@ def build(now, prices, vix=None, errors=None):
 
 def expected_sessions(now):
     import exchange_calendars as xc
-    cal = xc.get_calendar('XNYS')
+    cal = xc.get_calendar('XNYS', start=(now - timedelta(days=40)).date().isoformat(), end=(now + timedelta(days=40)).date().isoformat())
     day = now.astimezone(ZoneInfo('America/New_York')).date().isoformat()
     sessions = cal.sessions_in_range((now - timedelta(days=20)).date().isoformat(), day)
     completed = [s for s in sessions if cal.session_close(s).to_pydatetime() <= now - timedelta(minutes=30)]
