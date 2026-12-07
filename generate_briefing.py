@@ -116,8 +116,9 @@ def expected_sessions(now):
     import exchange_calendars as xc
     cal = xc.get_calendar('XNYS', start=(now - timedelta(days=40)).date().isoformat(), end=(now + timedelta(days=40)).date().isoformat())
     day = now.astimezone(ZoneInfo('America/New_York')).date().isoformat()
-    sessions = [s for s in cal.sessions if (now - timedelta(days=20)).date().isoformat() <= s.date().isoformat() <= day]
-    completed = [s for s in sessions if cal.session_close(s).to_pydatetime() <= now - timedelta(minutes=30)]
+    completed = [s for s, close in cal.schedule['close'].items()
+                 if (now - timedelta(days=20)).date().isoformat() <= s.date().isoformat() <= day
+                 and close.to_pydatetime() <= now - timedelta(minutes=30)]
     if len(completed) < 2 or (now.astimezone(ZoneInfo('America/New_York')).date() - completed[-1].date()).days > 7:
         raise ValueError('calendar lacks recent completed sessions')
     return tuple(s.date().isoformat() for s in completed[-2:])
