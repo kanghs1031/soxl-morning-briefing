@@ -12,7 +12,7 @@ on:
     - cron: '17 23 * * *'
     - cron: '13 0 * * *'
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 concurrency:
@@ -35,6 +35,18 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Generate feed
         run: python generate_briefing.py
+      - name: Save verified public market feed to repository
+        run: |
+          mkdir -p data
+          cp public/briefing-latest.json data/briefing-latest.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/briefing-latest.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'Update verified public market feed'
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
