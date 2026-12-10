@@ -6,7 +6,11 @@ on:
     paths: ['generate_briefing.py', 'tests/**', '.github/workflows/morning-briefing.yml']
   schedule:
     # UTC 00:00 = KST 09:00, GitHub 스케줄은 지연될 수 있습니다.
-    - cron: '0 0 * * *'
+    # Multiple off-hour attempts after the US regular close (KST 06:47, 07:23, 08:17, 09:13).
+    - cron: '47 21 * * *'
+    - cron: '23 22 * * *'
+    - cron: '17 23 * * *'
+    - cron: '13 0 * * *'
 permissions:
   contents: read
   pages: write
